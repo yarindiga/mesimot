@@ -1129,7 +1129,16 @@ button,input,select,textarea{font:inherit;color:inherit}
                  .slice().sort(function(a, b){ return a.ord - b.ord; });
     return list.map(function(t){
       var line = "*" + (t.name || "") + "*";
-      var desc = String(t.desc || "").replace(/\s+/g, " ").trim();
+      // ירידות השורה בתיאור נשמרות. רווחים בתוך שורה מתכווצים, ושורות ריקות
+      // בתוך התיאור מצטמצמות לירידת שורה אחת — כך שהשורה הריקה נשארת הסימן
+      // הבלעדי למעבר בין משימה למשימה.
+      var desc = String(t.desc || "")
+        .replace(/\r\n?/g, "\n")
+        .split("\n")
+        .map(function(l){ return l.replace(/[ \t ]+/g, " ").trim(); })
+        .join("\n")
+        .replace(/\n{2,}/g, "\n")
+        .trim();
       if (desc) line += " - " + desc;
       return line;
     }).join("\n\n");
