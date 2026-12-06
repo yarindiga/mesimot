@@ -357,6 +357,10 @@ def main():
 
     records = {}
     for u in users:
+        # משתמש מנותק: לא נוצרת לו רשומת כניסה, ולכן אין צירוף אימייל+סיסמה
+        # שפותח משהו. השם נשאר ב-users.json כדי שהטאב אצל המנהל יישאר מזוהה.
+        if u.get("disabled"):
+            continue
         saved_salt = store["salts"].get(u["email"])
         salt = b64decode(saved_salt) if saved_salt else secrets.token_bytes(16)
         store["salts"][u["email"]] = b64encode(salt).decode()
