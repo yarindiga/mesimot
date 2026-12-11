@@ -2,14 +2,14 @@
 // משלו (מאנדיי הוא מקור האמת היחיד לשדות האלה, בניגוד לסימוני סטטוס).
 //
 // מותר רק למשתמש עם canEdit (נקבע ב-users.json, נדחף ל-APP_USERS על ידי
-// build_site.py), ורק על משימה ששייכת לו (OWNERS[taskId] === who.id) —
+// build_site.py), ורק על משימה ששייכת לו (ownsTask, ראו shared/_owns.mjs) —
 // בלי עקיפה למנהל. ראו shared/_owners.mjs ו-functions/updates.mjs לאותו דפוס.
 //
 // כל עריכה שמצליחה נרשמת גם במאגר "task-updates" (אותו מאגר של סימוני
 // סטטוס, functions/updates.mjs) תחת מפתח _edit_, כדי שהיא תופיע במסך
 // "עדכונים" אצל המנהל — ראו שם את ה-GET.
 import { getStore } from "@netlify/blobs";
-import { OWNERS } from "../shared/_owners.mjs";
+import { ownsTask } from "../shared/_owns.mjs";
 
 const USERS = JSON.parse(process.env.APP_USERS || "{}");
 const MONDAY_TOKEN = process.env.MONDAY_TOKEN || "";
@@ -66,7 +66,7 @@ export default async (req) => {
   const taskId = String(body.taskId || "");
   if (!/^[0-9]{1,20}$/.test(taskId)) return json({ error: "bad_task" }, 400);
   // אף אחד לא עורך משימה שאינה שלו — גם לא מנהל, במכוון (ראו הערה למעלה).
-  if (OWNERS[taskId] !== who.id) return json({ error: "not_yours" }, 403);
+  if (!(await ownsTask(taskId, who.id))) return json({ error: "not_yours" }, 403);
 
   const date = String(body.date || "");
   if (!RE_DATE.test(date)) return json({ error: "bad_date" }, 400);

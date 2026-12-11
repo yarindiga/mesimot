@@ -1,7 +1,7 @@
 // עדכוני סטטוס של משימות. נשמר כאן, ובנוסף נדחף מיד למאנדיי (עמודת "בוצע?"
 // ותוספת שורה מתוארכת ל"סטטוס הפרויקט") — ראו pushToMonday למטה.
 import { getStore } from "@netlify/blobs";
-import { OWNERS } from "../shared/_owners.mjs";
+import { ownsTask } from "../shared/_owns.mjs";
 
 // טבלת המשתמשים מגיעה ממשתנה סביבה, לא מהקוד — כדי שהמאגר לא יכיל סודות.
 const USERS = JSON.parse(process.env.APP_USERS || "{}");
@@ -155,8 +155,11 @@ export default async (req) => {
 
     const taskId = String(body.taskId || "");
     if (!/^[0-9]{1,20}$/.test(taskId)) return json({ error: "bad_task" }, 400);
-    // אף אחד לא מעדכן משימה של מישהו אחר
-    if (!who.admin && OWNERS[taskId] !== who.id) return json({ error: "not_yours" }, 403);
+    // אף אחד לא מעדכן משימה של מישהו אחר. ownsTask בודק קודם את המפה
+    // הסטטית, ואם המשימה לא מופיעה בה (נוצרה או הועברה במאנדיי אחרי
+    // הסנכרון המלא האחרון) הוא מאמת מול עמודת האימייל במאנדיי — ראו
+    // shared/_owns.mjs.
+    if (!who.admin && !(await ownsTask(taskId, who.id))) return json({ error: "not_yours" }, 403);
 
     if (body.status === null) {
       await store.delete(taskId);
