@@ -1845,6 +1845,10 @@ button,input,select,textarea{font:inherit;color:inherit}
   // לכולם (דרך Netlify Blobs בצד השרת): מי שנכנס או מרענן את הדף אחרי זה
   // מושך אותה אוטומטית, גם בלי להיות מנהל. ראו pullLiveOverlay למטה.
   // משימה חדשה לגמרי שנוצרה במאנדיי מופיעה רק אחרי הסנכרון המלא הבא.
+  //
+  // הרענון גם מאפס סימונים: כל סימון באתר שכבר אינו תואם לעמודת "בוצע?"
+  // במאנדיי נמחק בשרת (reconcileMarks ב-functions/refresh.mjs), ומזהי
+  // המשימות שאופסו חוזרים ב-d.cleared כדי לעדכן את המסך מיד.
   async function refreshFromMonday(){
     if (!session || !session.isAdmin) return;
     var btn = $("refreshBtn");
@@ -1859,11 +1863,16 @@ button,input,select,textarea{font:inherit;color:inherit}
       Object.keys(d.byOwner || {}).forEach(function(id){
         if (session.sets[id]) session.sets[id].tasks = d.byOwner[id];
       });
+      var cleared = d.cleared || [];
+      cleared.forEach(function(id){ delete marks[id]; });
+      if (cleared.length) cacheMarks();
       if (d.syncedAt) DATA.syncedAt = d.syncedAt;
       renderAll();
-      toast(d.newCount
-        ? "עודכן לכולם ממאנדיי · " + d.newCount + " משימות חדשות יופיעו בסנכרון הבא"
-        : "עודכן לכולם ממאנדיי");
+      var parts = ["עודכן לכולם ממאנדיי"];
+      if (cleared.length) parts.push(cleared.length + " סימונים אופסו לפי מאנדיי");
+      if (d.reconcileFailed) parts.push("איפוס הסימונים לא רץ");
+      if (d.newCount) parts.push(d.newCount + " משימות חדשות יופיעו בסנכרון הבא");
+      toast(parts.join(" · "));
     } catch (err){
       toast("הרענון נכשל — נסו שוב", true);
     } finally {
