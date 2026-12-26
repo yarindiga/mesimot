@@ -30,6 +30,17 @@ const COL_TYPE  = "color_mm2xvme0";
 const COL_NOTES = "text_mm2z594d";
 const COL_PSTAT = "text_mm2zk6cp";
 const COL_STATUS = "color_mm257nb8"; // "בוצע?" — אותה עמודה ש-updates.mjs כותב אליה
+// "אחראי" — רשימה נפתחת עם שמות המשתמשים, מקור האמת לשיוך. עמודת האימייל
+// נשארה בלוח כנפילה לאחור בלבד (ראו resolveOwner).
+const COL_OWNER  = "dropdown_mmadnss8";
+
+// שם המשתמש -> מזהה המאגר שלו. נבנה מ-APP_USERS, שכבר מכיל את השם — ולכן
+// המעבר לרשימה הנפתחת לא דרש אף משתנה סביבה חדש.
+const OWNER_BY_NAME = (() => {
+  const m = {};
+  for (const w of Object.values(USERS)) if (w && w.name && w.id) m[w.name] = w.id;
+  return m;
+})();
 
 // { salt, map: { hash(email) -> blobId } } — נדחף על ידי build_site.py בכל
 // בנייה. ה-hash זהה בדיוק ל-uid() שבאתר (sha256(salt + ":" + email)[:32]):
@@ -48,7 +59,7 @@ const QUERY = `
           id
           name
           group { title }
-          column_values(ids: ["${COL_EMAIL}","${COL_DATE}","${COL_TASK}","${COL_TYPE}","${COL_NOTES}","${COL_PSTAT}","${COL_STATUS}"]) { id text }
+          column_values(ids: ["${COL_EMAIL}","${COL_DATE}","${COL_TASK}","${COL_TYPE}","${COL_NOTES}","${COL_PSTAT}","${COL_STATUS}","${COL_OWNER}"]) { id text }
         }
       }
     }
@@ -122,9 +133,14 @@ async function uidHash(email, salt) {
   return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
 }
 
-// עדיפות לשיוך החי (לפי עמודת האימייל כרגע במאנדיי); אם האימייל ריק או לא
-// מזוהה אצל אף משתמש, נופלים חזרה לשיוך הסטטי מהסנכרון המלא האחרון.
+// סדר העדיפויות לשיוך משימה לאחראי:
+// 1. עמודת "אחראי" (הרשימה הנפתחת) — מקור האמת מאז 27.12.2026.
+// 2. עמודת האימייל הישנה, למשימה שעדיין לא נבחר בה שם ברשימה.
+// 3. השיוך הסטטי מהסנכרון המלא האחרון.
 async function resolveOwner(item, col) {
+  const label = (col[COL_OWNER] || "").split(",")[0].trim();
+  if (label && OWNER_BY_NAME[label]) return OWNER_BY_NAME[label];
+
   const liveEmail = (col[COL_EMAIL] || "").toLowerCase();
   if (liveEmail && OWNER_HASH && OWNER_HASH.map) {
     const h = await uidHash(liveEmail, OWNER_HASH.salt);

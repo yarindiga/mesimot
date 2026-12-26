@@ -14,12 +14,25 @@ import { OWNERS } from "./_owners.mjs";
 
 const BOARD_ID = 5094207356;
 const COL_EMAIL = "email_mm2bvkpj";
+const COL_OWNER = "dropdown_mmadnss8";   // "אחראי" — מקור האמת לשיוך
 
 // { salt, map: { hash(אימייל) -> blobId } } — נדחף על ידי build_site.py בכל
 // בנייה, אותו hash בדיוק כמו uid() באתר. אין כאן אימיילים גלויים.
 const OWNER_HASH = (() => {
   try { return JSON.parse(process.env.OWNER_BY_EMAIL_HASH || "null"); }
   catch (_) { return null; }
+})();
+
+// שם המשתמש -> מזהה המאגר, מתוך APP_USERS. משמש כשהמשימה משויכת דרך עמודת
+// "אחראי" ולא דרך עמודת האימייל.
+const OWNER_BY_NAME = (() => {
+  try {
+    const m = {};
+    for (const w of Object.values(JSON.parse(process.env.APP_USERS || "{}"))) {
+      if (w && w.name && w.id) m[w.name] = w.id;
+    }
+    return m;
+  } catch (_) { return {}; }
 })();
 
 async function uidHash(email, salt) {
@@ -43,7 +56,7 @@ export async function ownsTask(taskId, ownerId) {
         query: `query($i: [ID!]) {
                   items(ids: $i) {
                     board { id }
-                    column_values(ids: ["${COL_EMAIL}"]) { text }
+                    column_values(ids: ["${COL_OWNER}","${COL_EMAIL}"]) { id text }
                   }
                 }`,
         variables: { i: [taskId] },
@@ -54,7 +67,14 @@ export async function ownsTask(taskId, ownerId) {
     const item = data.data?.items?.[0];
     // רק הלוח שלנו. items(ids:) הוא גלובלי, ומזהה משימה מלוח אחר לא אמור לעבור כאן.
     if (!item || String(item.board?.id) !== String(BOARD_ID)) return false;
-    const email = (item.column_values?.[0]?.text || "").trim().toLowerCase();
+    const col = {};
+    for (const c of item.column_values || []) col[c.id] = (c.text || "").trim();
+
+    // קודם עמודת "אחראי", ואז עמודת האימייל הישנה — אותו סדר כמו ב-refresh.mjs.
+    const label = (col[COL_OWNER] || "").split(",")[0].trim();
+    if (label && OWNER_BY_NAME[label]) return OWNER_BY_NAME[label] === ownerId;
+
+    const email = (col[COL_EMAIL] || "").toLowerCase();
     if (!email) return false;
     return OWNER_HASH.map[await uidHash(email, OWNER_HASH.salt)] === ownerId;
   } catch (_) {
