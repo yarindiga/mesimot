@@ -12,18 +12,16 @@
 // נחשב מיושן ומתעלמים ממנו, כדי שלא יידרוס נתונים טריים יותר.
 //
 // לא נוגע ב-users.json/keys.json ולא בבלובים המוצפנים של אף משתמש. שיוך
-// משימה→בעלים מגיע בעיקרון מ-shared/_owners.mjs (כפי שנוצר בסנכרון המלא
-// האחרון) — אבל אם עמודת האימייל של המשימה במאנדיי השתנתה מאז (המשימה
-// הועברה לאחראי אחר), היא מזוהה דרך OWNER_BY_EMAIL_HASH (ראו resolveOwner
-// למטה) והמשימה "זזה" לבעלים הנכון כבר ברענון החי, בלי לחכות לסנכרון המלא.
-// משימה חדשה לגמרי, שהאימייל שלה לא מזוהה בכלל, עדיין ממתינה לסנכרון היומי.
+// משימה→בעלים מגיע מעמודת "אחראי" שבלוח (רשימה נפתחת עם שמות המשתמשים),
+// ולכן העברת משימה לאחראי אחר מתעדכנת כבר ברענון החי, בלי לחכות לסנכרון
+// המלא. אם לא נבחר שם, או שהשם לא מוכר — נופלים לשיוך הסטטי שב-_owners.mjs,
+// ומשימה חדשה לגמרי שאיננה שם ממתינה לסנכרון היומי.
 import { getStore } from "@netlify/blobs";
 import { OWNERS, FULL_ALIAS } from "../shared/_owners.mjs";
 
 const USERS = JSON.parse(process.env.APP_USERS || "{}");
 const MONDAY_TOKEN = process.env.MONDAY_TOKEN || "";
 const BOARD_ID = 5094207356;
-const COL_EMAIL = "email_mm2bvkpj";
 const COL_DATE  = "date_mm2z4a07";
 const COL_TASK  = "text_mm2zjggr";
 const COL_TYPE  = "color_mm2xvme0";
@@ -42,14 +40,6 @@ const OWNER_BY_NAME = (() => {
   return m;
 })();
 
-// { salt, map: { hash(email) -> blobId } } — נדחף על ידי build_site.py בכל
-// בנייה. ה-hash זהה בדיוק ל-uid() שבאתר (sha256(salt + ":" + email)[:32]):
-// לא אימייל גלוי, ולא מפתח חדש — salt כבר נשלח ללקוח בתוך bundle.siteSalt.
-const OWNER_HASH = (() => {
-  try { return JSON.parse(process.env.OWNER_BY_EMAIL_HASH || "null"); }
-  catch (_) { return null; }
-})();
-
 const QUERY = `
   query($cursor: String) {
     boards(ids: [${BOARD_ID}]) {
@@ -59,7 +49,7 @@ const QUERY = `
           id
           name
           group { title }
-          column_values(ids: ["${COL_EMAIL}","${COL_DATE}","${COL_TASK}","${COL_TYPE}","${COL_NOTES}","${COL_PSTAT}","${COL_STATUS}","${COL_OWNER}"]) { id text }
+          column_values(ids: ["${COL_DATE}","${COL_TASK}","${COL_TYPE}","${COL_NOTES}","${COL_PSTAT}","${COL_STATUS}","${COL_OWNER}"]) { id text }
         }
       }
     }
@@ -126,27 +116,13 @@ function toTask(idx, item, col) {
   };
 }
 
-// זהה ל-uid() שב-build_site.py: sha256(salt + ":" + email), 32 תווי hex ראשונים.
-async function uidHash(email, salt) {
-  const data = new TextEncoder().encode(salt + ":" + email);
-  const digest = await crypto.subtle.digest("SHA-256", data);
-  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
-}
-
 // סדר העדיפויות לשיוך משימה לאחראי:
 // 1. עמודת "אחראי" (הרשימה הנפתחת) — מקור האמת מאז 27.12.2026.
 // 2. עמודת האימייל הישנה, למשימה שעדיין לא נבחר בה שם ברשימה.
 // 3. השיוך הסטטי מהסנכרון המלא האחרון.
-async function resolveOwner(item, col) {
+function resolveOwner(item, col) {
   const label = (col[COL_OWNER] || "").split(",")[0].trim();
   if (label && OWNER_BY_NAME[label]) return OWNER_BY_NAME[label];
-
-  const liveEmail = (col[COL_EMAIL] || "").toLowerCase();
-  if (liveEmail && OWNER_HASH && OWNER_HASH.map) {
-    const h = await uidHash(liveEmail, OWNER_HASH.salt);
-    const liveOwnerId = OWNER_HASH.map[h];
-    if (liveOwnerId) return liveOwnerId;
-  }
   return OWNERS[item.id] || null;
 }
 
@@ -199,7 +175,7 @@ async function liveFetch() {
     const item = raw[i];
     const col = colMap(item);
     statusById[item.id] = normStatus(col[COL_STATUS]);
-    const ownerId = await resolveOwner(item, col);
+    const ownerId = resolveOwner(item, col);
     if (!ownerId) { newCount++; continue; }
     if (!byOwner[ownerId]) byOwner[ownerId] = [];
     byOwner[ownerId].push(toTask(i, item, col));

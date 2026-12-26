@@ -25,11 +25,11 @@ BUCKET    = 32 * 1024   # ריפוד לגודל אחיד — כדי שגודל �
 DECOYS    = 3           # רשומות ומידע דמה — כדי שלא יהיה אפשר לספור כמה משתמשים קיימים
 TZ        = ZoneInfo("Asia/Jerusalem")
 
-COL_EMAIL, COL_DATE   = "email_mm2bvkpj", "date_mm2z4a07"
+COL_DATE              = "date_mm2z4a07"
 COL_TASK,  COL_TYPE   = "text_mm2zjggr",  "color_mm2xvme0"
 COL_NOTES, COL_PSTAT  = "text_mm2z594d",  "text_mm2zk6cp"
-# "אחראי" — רשימה נפתחת עם שמות המשתמשים. זה מקור האמת לשיוך משימה לאחראי.
-# COL_EMAIL נשארת כנפילה לאחור בלבד, למשימות שעדיין לא נבחר בהן שם ברשימה.
+# "אחראי" — רשימה נפתחת עם שמות המשתמשים. זה מקור האמת היחיד לשיוך משימה
+# לאחראי. עמודת האימייל שהייתה כאן קודם נמחקה מהלוח ב-27.12.2026.
 COL_OWNER             = "dropdown_mmadnss8"
 
 META_QUERY = """
@@ -50,12 +50,12 @@ query($cursor: String) {
         id
         name
         group { id title }
-        column_values(ids: ["%s","%s","%s","%s","%s","%s","%s"]) { id text }
+        column_values(ids: ["%s","%s","%s","%s","%s","%s"]) { id text }
       }
     }
   }
 }
-""" % (BOARD_ID, COL_EMAIL, COL_DATE, COL_TASK, COL_TYPE, COL_NOTES, COL_PSTAT, COL_OWNER)
+""" % (BOARD_ID, COL_DATE, COL_TASK, COL_TYPE, COL_NOTES, COL_PSTAT, COL_OWNER)
 
 
 def monday_token():
@@ -154,9 +154,9 @@ def to_task(idx, item):
         "date": col.get(COL_DATE, ""), "type": col.get(COL_TYPE, ""),
         "desc": col.get(COL_TASK, ""), "notes": col.get(COL_NOTES, ""),
         "pstatus": col.get(COL_PSTAT, ""),
-        "email": col.get(COL_EMAIL, "").lower(),
-        # שם התווית מעמודת "אחראי". resolve_owners למטה הופך אותו לאימייל,
-        # והשדה הזה יוצא מהמשימה לפני שהיא נכנסת למאגר המוצפן.
+        # resolve_owners למטה ממלא את "email" לפי השם שנבחר בעמודת "אחראי",
+        # ו-owner_label יוצא מהמשימה לפני שהיא נכנסת למאגר המוצפן.
+        "email": "",
         "owner_label": col.get(COL_OWNER, ""),
     }
 
@@ -165,18 +165,19 @@ def resolve_owners(tasks, users):
     """קובע את האחראי לכל משימה לפי עמודת "אחראי" (רשימה נפתחת).
 
     השם שנבחר ברשימה מתורגם לאימייל של אותו משתמש באתר, וכל שאר המערכת
-    ממשיכה לעבוד על אימיילים בדיוק כמו קודם — ההצפנה, מזהי המאגרים
-    ו-OWNER_BY_EMAIL_HASH לא השתנו.
+    ממשיכה לעבוד על אימיילים בדיוק כמו קודם — ההצפנה ומזהי המאגרים לא השתנו.
 
-    משימה שאין בה בחירה ברשימה נופלת חזרה לעמודת האימייל הישנה, כדי ששום
-    משימה לא תאבד שיוך בתקופת המעבר.
+    משימה בלי בחירה ברשימה, או עם שם שאין לו משתמש באתר, נופלת לתא
+    "ללא שיוך" שרק המנהל רואה — ומודפסת אזהרה, כדי שלא תיעלם בשקט.
     """
     by_name = {u["name"]: u["email"] for u in users}
-    from_list = fallback = unknown = 0
+    from_list = blank = unknown = 0
     for t in tasks:
         label = (t.pop("owner_label", "") or "").split(",")[0].strip()
         if not label:
-            fallback += 1
+            blank += 1
+            print("  אזהרה: למשימה %s (%s) לא נבחר אחראי ברשימה — "
+                  "היא תוצג רק למנהל" % (t["id"], t["name"]))
             continue
         mail = by_name.get(label)
         if mail:
@@ -185,8 +186,8 @@ def resolve_owners(tasks, users):
         else:
             unknown += 1
             print("  אזהרה: בעמודת 'אחראי' נבחר %r שאין לו משתמש באתר — "
-                  "המשימה %s משויכת לפי עמודת האימייל" % (label, t["id"]))
-    return from_list, fallback, unknown
+                  "המשימה %s תוצג רק למנהל" % (label, t["id"]))
+    return from_list, blank, unknown
 
 
 def _rgb(hex_):
@@ -340,9 +341,9 @@ def main():
     types, group_colors = fetch_palettes(token)
     raw = fetch_items(token)
     tasks = [to_task(i, it) for i, it in enumerate(raw)]
-    from_list, fallback, unknown = resolve_owners(tasks, users)
-    print("  שיוך אחראים: %d מעמודת 'אחראי', %d מעמודת האימייל (אין בחירה ברשימה)"
-          % (from_list, fallback))
+    from_list, blank, unknown = resolve_owners(tasks, users)
+    print("  שיוך אחראים: %d מעמודת 'אחראי'%s"
+          % (from_list, (", %d ללא שיוך" % (blank + unknown)) if (blank or unknown) else ""))
     desc_changed = mark_desc_changes(tasks)
 
     # קיבוץ לפי אימייל אחראי; פריטים בלי אימייל נאספים לתא נפרד שרק המנהל רואה
