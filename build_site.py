@@ -9,7 +9,7 @@
 הפעלה:  python3 build_site.py
 """
 
-import json, os, re, secrets, sys, urllib.error, urllib.request, datetime
+import json, os, re, secrets, sys, time, urllib.error, urllib.request, datetime
 from zoneinfo import ZoneInfo
 from base64 import b64decode, b64encode
 from hashlib import pbkdf2_hmac, sha256
@@ -19,6 +19,8 @@ HERE      = os.path.dirname(os.path.abspath(__file__))
 BOARD_ID  = 5094207356
 ITERS     = 200_000
 NO_OWNER  = "__none__"
+DESC_LOG  = "desc_log.json"   # יומן תיאורים מקומי — ראו mark_desc_changes
+DESC_DAYS = 2                 # כמה זמן שינוי בתיאור נשאר מסומן באתר
 BUCKET    = 32 * 1024   # ריפוד לגודל אחיד — כדי שגודל המידע לא יסגיר כמה משימות יש לכל אחד
 DECOYS    = 3           # רשומות ומידע דמה — כדי שלא יהיה אפשר לספור כמה משתמשים קיימים
 TZ        = ZoneInfo("Asia/Jerusalem")
@@ -92,6 +94,52 @@ def split_city(name):
 def tidy(text):
     """מצמצם רצפים של שורות ריקות כדי שהתצוגה תישאר קומפקטית."""
     return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def mark_desc_changes(tasks):
+    """מסמן משימות שתיאורן השתנה במאנדיי, לכל היותר DESC_DAYS אחורה.
+
+    לכל משימה נשמר התיאור האחרון שראינו. בבנייה הבאה, תיאור שונה פירושו
+    שמישהו ערך את המשימה במאנדיי — אז שומרים את הנוסח הקודם ואת רגע השינוי,
+    והם נוסעים לדפדפן בתוך המאגר המוצפן של אותו אחראי (prevDesc/descAt).
+    הדפדפן מדגיש שם את מה שהשתנה, ומכבה את ההדגשה לבד כשעוברים היומיים.
+
+    משימה שנראית כאן בפעם הראשונה אינה "שינוי" ואינה מסומנת.
+
+    **היומן נשאר מקומי ואסור שייכנס למאגר** (ראו .gitignore): התיאורים מכילים
+    שמות וטלפונים של דיירים, והמאגר ב-GitHub ציבורי. גם כאן, כמו בכל שאר
+    האתר, תיאור יוצא החוצה אך ורק מוצפן.
+    """
+    path = os.path.join(HERE, DESC_LOG)
+    try:
+        log = json.load(open(path, encoding="utf-8"))
+    except Exception:
+        log = {}
+
+    now_ms = int(time.time() * 1000)
+    window = DESC_DAYS * 86400 * 1000
+    fresh, changed = {}, 0
+
+    for t in tasks:
+        tid, desc = t["id"], t.get("desc", "")
+        was = log.get(tid)
+        if was is None:
+            entry = {"desc": desc, "at": now_ms, "prev": None}
+        elif was.get("desc", "") != desc:
+            entry = {"desc": desc, "at": now_ms, "prev": was.get("desc", "")}
+            changed += 1
+        else:
+            entry = was
+        fresh[tid] = entry
+        # רק בתוך החלון, ורק אם יש נוסח קודם להשוות אליו
+        if entry.get("prev") is not None and now_ms - entry.get("at", 0) <= window:
+            t["prevDesc"] = entry["prev"]
+            t["descAt"]   = entry["at"]
+
+    # משימה שירדה מהלוח יוצאת מהיומן, כדי שהקובץ לא יתפח לנצח
+    json.dump(fresh, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    os.chmod(path, 0o600)
+    return changed
 
 
 def to_task(idx, item):
@@ -258,6 +306,7 @@ def main():
     types, group_colors = fetch_palettes(token)
     raw = fetch_items(token)
     tasks = [to_task(i, it) for i, it in enumerate(raw)]
+    desc_changed = mark_desc_changes(tasks)
 
     # קיבוץ לפי אימייל אחראי; פריטים בלי אימייל נאספים לתא נפרד שרק המנהל רואה
     by_owner = {}
@@ -422,6 +471,9 @@ def main():
     print("נבנה: %s  (%.0f KB)" % (out, os.path.getsize(out) / 1024))
     print("סה\"כ %d משימות מהלוח, מתוכן %d עד היום." %
           (len(tasks), sum(1 for t in tasks if not t["date"] or t["date"] <= now.strftime("%Y-%m-%d"))))
+    if desc_changed:
+        print("   %d תיאורי משימות השתנו מאז הסנכרון הקודם — מסומנים באתר ל-%d ימים"
+              % (desc_changed, DESC_DAYS))
     for o in owners:
         label = next((u["name"] for u in users if u["email"] == o), "ללא שיוך")
         upto  = sum(1 for t in by_owner[o] if not t["date"] or t["date"] <= now.strftime("%Y-%m-%d"))

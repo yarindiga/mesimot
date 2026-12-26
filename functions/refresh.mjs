@@ -242,11 +242,12 @@ export default async (req) => {
     }
 
     const syncedAt = nowSyncedAt();
+    const at = Date.now();
     try {
-      await store.setJSON("latest", { byOwner: live.byOwner, syncedAt, baseline, at: Date.now() });
+      await store.setJSON("latest", { byOwner: live.byOwner, syncedAt, baseline, at });
     } catch (_) { /* השידור הוא נחמד-להיות — אם הוא נכשל, המנהל עדיין מקבל תשובה מיידית */ }
 
-    return json({ ok: true, syncedAt, byOwner: live.byOwner, newCount: live.newCount, cleared, reconcileFailed });
+    return json({ ok: true, syncedAt, at, byOwner: live.byOwner, newCount: live.newCount, cleared, reconcileFailed });
   }
 
   // קריאה פסיבית — בלי מאנדיי, רק מה שכבר שודר.
@@ -270,5 +271,6 @@ export default async (req) => {
           ...(who.hideNotes ? { notes: "" } : {}),
         })),
       };
-  return json({ ok: true, syncedAt: snap.syncedAt, byOwner });
+  // at: חותם השידור — הלקוח מתארך לפיו את הסימון "עודכן" (ראו applyLive).
+  return json({ ok: true, syncedAt: snap.syncedAt, at: snap.at, byOwner });
 };

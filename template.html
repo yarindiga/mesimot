@@ -36,6 +36,8 @@
   --mn:#007eb5;
   --notyet:#1a6e96;
   --notyet-soft:#e6f1f7;
+  --chg:#7a5c00;
+  --chg-soft:#fff2a8;
   --shadow-1:0 1px 2px rgba(20,20,25,.05);
   --shadow-2:0 10px 30px rgba(20,20,25,.12);
   --shadow-3:0 22px 55px rgba(20,20,25,.20);
@@ -54,6 +56,7 @@
     --ok:#5cc794; --ok-soft:#10291f;
     --work:#e0a94a; --work-soft:#2e2413;
     --notyet:#6fc0e8; --notyet-soft:#132530;
+    --chg:#f2d675; --chg-soft:#3b3310;
     --on-accent:#111119;
     --shadow-1:0 1px 2px rgba(0,0,0,.40);
     --shadow-2:0 10px 30px rgba(0,0,0,.50);
@@ -69,6 +72,7 @@
   --ok:#5cc794; --ok-soft:#10291f;
   --work:#e0a94a; --work-soft:#2e2413;
   --notyet:#6fc0e8; --notyet-soft:#132530;
+    --chg:#f2d675; --chg-soft:#3b3310;
   --on-accent:#111119;
   --shadow-1:0 1px 2px rgba(0,0,0,.40);
   --shadow-2:0 10px 30px rgba(0,0,0,.50);
@@ -364,6 +368,24 @@ button,input,select,textarea{font:inherit;color:inherit}
 }
 .row.open .rprev{display:none}
 .rside{display:flex;align-items:center;gap:6px;flex:none;margin-inline-start:auto}
+
+/* ---- הדגשת שינוי בתיאור המשימה ----
+   נדלקת לפי descAt (נקבע ב-build_site.py / בשידור החי) ונכבית מעצמה אחרי
+   יומיים, כי הבדיקה נעשית מול שעון הדפדפן בכל רינדור. */
+mark.chg{
+  background:var(--chg-soft);color:var(--chg);border-radius:4px;
+  padding:0 2px;font-weight:inherit;
+}
+.chgpill{
+  flex:none;font-size:10.5px;font-weight:700;padding:3px 8px;border-radius:7px;
+  background:var(--chg-soft);color:var(--chg);white-space:nowrap;line-height:1.5;
+}
+.chgnote{
+  display:flex;align-items:center;gap:7px;margin:0 0 10px;
+  font-size:12px;font-weight:700;color:var(--chg);
+}
+.chgnote .chgpill{font-size:10.5px}
+.chgnote em{font-style:normal;font-weight:600;color:var(--muted)}
 
 .detail{display:none;padding:2px 26px 18px 50px;background:var(--hover);border-top:1px solid var(--line)}
 .row.open + .detail{display:block}
@@ -745,6 +767,79 @@ button,input,select,textarea{font:inherit;color:inherit}
     return out.replace(RE_PHONE, function(m){
       return /@/.test(m) ? m : '<a href="tel:' + m.replace(/\D/g, "") + '" dir="ltr">' + m + "</a>";
     });
+  }
+
+  /* ---------- שינוי בתיאור המשימה ----------
+     כשמישהו עורך את תיאור המשימה במאנדיי, הסנכרון שומר את הנוסח הקודם ואת
+     רגע השינוי (prevDesc/descAt, ראו mark_desc_changes ב-build_site.py).
+     כאן מדגישים את מה שנוסף או השתנה, ליומיים. החלון נבדק מול שעון הדפדפן
+     בכל רינדור — ולכן ההדגשה כבה מעצמה בדיוק בזמן, בלי בנייה חדשה. */
+  var CHG_MS = 2 * 24 * 60 * 60 * 1000;
+
+  function descChanged(t){
+    return !!(t && t.descAt && typeof t.prevDesc === "string" &&
+              (Date.now() - t.descAt) < CHG_MS);
+  }
+
+  function chgDate(ts){
+    var d = new Date(ts);
+    return d.getDate() + "." + (d.getMonth() + 1);
+  }
+
+  // פיצול למילים ולרווחים כאחד, כדי שהרווחים יישמרו כפי שהם. מספרי טלפון
+  // ואימיילים הם אסימון אחד (אין בהם רווח) ולכן richText ממשיך לזהות אותם.
+  function chgTokens(s){
+    return String(s || "").split(/(\s+)/).filter(function(x){ return x !== ""; });
+  }
+
+  // דיף ברמת מילה. מחזיר HTML בטוח — כל אסימון עובר esc דרך richText —
+  // כשהקטעים שנוספו או השתנו עטופים ב-<mark>. מה שנמחק אינו מוצג.
+  function diffHTML(prev, next){
+    var a = chgTokens(prev), b = chgTokens(next);
+    // תיאור ארוך חריג: מדלגים על המטריצה ומסמנים הכול, כדי לא לתקוע את הדפדפן.
+    if (a.length > 400 || b.length > 400) return '<mark class="chg">' + richText(next) + "</mark>";
+
+    var n = a.length, m = b.length, i, j;
+    var dp = new Array(n + 1);
+    for (i = 0; i <= n; i++) dp[i] = new Int32Array(m + 1);
+    for (i = n - 1; i >= 0; i--){
+      for (j = m - 1; j >= 0; j--){
+        dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1
+                                 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      }
+    }
+
+    var out = "", run = [];
+    // רווח בקצה הקטע נשאר מחוץ להדגשה, אחרת נראה "זנב" צהוב בלי טקסט.
+    function flush(){
+      if (!run.length) return;
+      var lead = "", tail = "";
+      while (run.length && /^\s+$/.test(run[0])) lead += run.shift();
+      while (run.length && /^\s+$/.test(run[run.length - 1])) tail = run.pop() + tail;
+      if (lead) out += richText(lead);
+      if (run.length) out += '<mark class="chg">' + richText(run.join("")) + "</mark>";
+      if (tail) out += richText(tail);
+      run = [];
+    }
+
+    i = 0; j = 0;
+    while (i < n && j < m){
+      if (a[i] === b[j]){ flush(); out += richText(b[j]); i++; j++; }
+      else if (dp[i + 1][j] >= dp[i][j + 1]) i++;   // היה וכבר אינו — לא מוצג
+      else { run.push(b[j]); j++; }                 // חדש — מודגש
+    }
+    while (j < m){ run.push(b[j]); j++; }
+    flush();
+    return out;
+  }
+
+  // תיאור המשימה כפי שהוא מוצג: מודגש אם השתנה לאחרונה, רגיל אחרת.
+  function descHTML(t){
+    return descChanged(t) ? diffHTML(t.prevDesc, t.desc) : richText(t.desc);
+  }
+  function previewHTML(t){
+    return descChanged(t) ? diffHTML(oneLine(t.prevDesc), oneLine(t.desc))
+                          : esc(oneLine(t.desc));
   }
 
   /* ---------- מצב ---------- */
@@ -1676,7 +1771,11 @@ button,input,select,textarea{font:inherit;color:inherit}
               esc(t.id) + '">' + EDIT_ICON + "<span>עריכת משימה</span></button>";
     }
     // תיאור המשימה הוא התוכן המרכזי — בלי תווית, ישר ולמעלה.
-    if (t.desc) html += '<p class="dtask">' + richText(t.desc) + "</p>";
+    if (descChanged(t)){
+      html += '<div class="chgnote"><span class="chgpill">עודכן ' + esc(chgDate(t.descAt)) +
+              "</span><em>המודגש הוא מה שהשתנה בתיאור</em></div>";
+    }
+    if (t.desc) html += '<p class="dtask">' + descHTML(t) + "</p>";
 
     var seen = {};
     var tels = contactsIn(t.notes).concat(contactsIn(t.desc)).filter(function(c){
@@ -1776,6 +1875,8 @@ button,input,select,textarea{font:inherit;color:inherit}
       if (d > 0) dTxt = short(t.date);
     }
 
+    var chgTag = descChanged(t) ? '<span class="chgpill">עודכן</span>' : "";
+
     var chip = "";
     if (t.type){
       var c = DATA.types[t.type];
@@ -1787,9 +1888,9 @@ button,input,select,textarea{font:inherit;color:inherit}
       '<div class="rline">' +
         '<span class="addr">' + esc(t.addr) + "</span>" +
         (t.city ? '<span class="city">' + esc(t.city) + "</span>" : "") +
-        '<span class="rside">' + chip + (dTxt ? '<span class="date">' + esc(dTxt) + "</span>" : "") + "</span>" +
+        '<span class="rside">' + chgTag + chip + (dTxt ? '<span class="date">' + esc(dTxt) + "</span>" : "") + "</span>" +
       "</div>" +
-      (t.desc ? '<div class="rprev">' + esc(oneLine(t.desc)) + "</div>" : "");
+      (t.desc ? '<div class="rprev">' + previewHTML(t) + "</div>" : "");
     row.appendChild(main);
 
     var detail = document.createElement("div");
@@ -1841,6 +1942,35 @@ button,input,select,textarea{font:inherit;color:inherit}
   $("sortType").addEventListener("click",  function(){ setSort("type");  });
   $("future").addEventListener("change", function(e){ showFuture = e.target.checked; renderAll(); });
 
+  // השידור החי מחליף את רשימת המשימות, אבל הוא מגיע מהשרת — ושם אין ולא
+  // יכולים להיות תיאורים (הם חיים רק בתוך המאגר המוצפן). לכן סימון השינוי
+  // נשמר כאן: תיאור שלא זז שומר על הסימון שהיה לו, ותיאור ששונה מזה שבדף
+  // נחשב שינוי מעכשיו — לפי חותם השידור, לא לפי רגע הטעינה, כדי שרענון של
+  // הדף לא יאריך את היומיים שוב ושוב. בסנכרון היומי הבא החותם המדויק מגיע
+  // מהבנייה ומחליף את זה.
+  function applyLive(byOwner, at){
+    var stamp = at || Date.now();
+    Object.keys(byOwner || {}).forEach(function(id){
+      var set = session.sets[id];
+      if (!set) return;
+      var was = {};
+      (set.tasks || []).forEach(function(t){ was[t.id] = t; });
+      set.tasks = (byOwner[id] || []).map(function(t){
+        var old = was[t.id];
+        if (!old) return t;
+        if ((old.desc || "") === (t.desc || "")){
+          if (old.descAt){ t.descAt = old.descAt; t.prevDesc = old.prevDesc; }
+          return t;
+        }
+        // השתנה פעמיים בתוך החלון: משאירים את הנוסח המקורי, כדי שיוצג
+        // כל מה שהצטבר מאז ולא רק הצעד האחרון.
+        t.prevDesc = descChanged(old) ? old.prevDesc : (old.desc || "");
+        t.descAt = stamp;
+        return t;
+      });
+    });
+  }
+
   // רענון חי ממאנדיי — הכפתור עצמו מוצג רק למנהל, אבל הלחיצה משדרת את התוצאה
   // לכולם (דרך Netlify Blobs בצד השרת): מי שנכנס או מרענן את הדף אחרי זה
   // מושך אותה אוטומטית, גם בלי להיות מנהל. ראו pullLiveOverlay למטה.
@@ -1860,9 +1990,7 @@ button,input,select,textarea{font:inherit;color:inherit}
                            { cache: "no-store" });
       if (!r.ok) throw new Error(r.status);
       var d = await r.json();
-      Object.keys(d.byOwner || {}).forEach(function(id){
-        if (session.sets[id]) session.sets[id].tasks = d.byOwner[id];
-      });
+      applyLive(d.byOwner, d.at);
       var cleared = d.cleared || [];
       cleared.forEach(function(id){ delete marks[id]; });
       if (cleared.length) cacheMarks();
@@ -1895,9 +2023,7 @@ button,input,select,textarea{font:inherit;color:inherit}
       if (!r.ok) return;
       var d = await r.json();
       if (!d.ok || d.stale || !d.byOwner) return;
-      Object.keys(d.byOwner).forEach(function(id){
-        if (session.sets[id]) session.sets[id].tasks = d.byOwner[id];
-      });
+      applyLive(d.byOwner, d.at);
       if (d.syncedAt) DATA.syncedAt = d.syncedAt;
       renderAll();
     } catch (_){}

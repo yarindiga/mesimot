@@ -2,6 +2,8 @@
 .env
 users.json
 keys.json
+# יומן התיאורים — מכיל תיאורי משימות (שמות וטלפונים של דיירים), והמאגר ציבורי
+desc_log.json
 
 shared/_data.mjs
 
