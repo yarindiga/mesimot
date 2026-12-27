@@ -30,7 +30,7 @@ COL_TASK,  COL_TYPE   = "text_mm2zjggr",  "color_mm2xvme0"
 COL_NOTES, COL_PSTAT  = "text_mm2z594d",  "text_mm2zk6cp"
 # "אחראי" — רשימה נפתחת עם שמות המשתמשים. זה מקור האמת היחיד לשיוך משימה
 # לאחראי. עמודת האימייל שהייתה כאן קודם נמחקה מהלוח ב-27.12.2026.
-COL_OWNER             = "dropdown_mmadnss8"
+COL_OWNER             = "dropdown_mmaew2xh"
 
 META_QUERY = """
 query {

@@ -30,7 +30,7 @@ const COL_PSTAT = "text_mm2zk6cp";
 const COL_STATUS = "color_mm257nb8"; // "בוצע?" — אותה עמודה ש-updates.mjs כותב אליה
 // "אחראי" — רשימה נפתחת עם שמות המשתמשים, מקור האמת לשיוך. עמודת האימייל
 // נשארה בלוח כנפילה לאחור בלבד (ראו resolveOwner).
-const COL_OWNER  = "dropdown_mmadnss8";
+const COL_OWNER  = "dropdown_mmaew2xh";
 
 // שם המשתמש -> מזהה המאגר שלו. נבנה מ-APP_USERS, שכבר מכיל את השם — ולכן
 // המעבר לרשימה הנפתחת לא דרש אף משתנה סביבה חדש.

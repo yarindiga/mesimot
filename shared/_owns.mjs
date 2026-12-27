@@ -15,7 +15,7 @@
 import { OWNERS } from "./_owners.mjs";
 
 const BOARD_ID = 5094207356;
-const COL_OWNER = "dropdown_mmadnss8";   // "אחראי" — רשימה נפתחת עם שמות המשתמשים
+const COL_OWNER = "dropdown_mmaew2xh";   // "אחראי" — רשימה נפתחת עם שמות המשתמשים
 
 // שם המשתמש -> מזהה המאגר שלו, מתוך APP_USERS (שכבר מכיל את השם).
 const OWNER_BY_NAME = (() => {
